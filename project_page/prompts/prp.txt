@@ -1,0 +1,392 @@
+You are a video scene specification parser. Your task is to analyze a text description of a video and extract a structured JSON specification that will be used for automated video validation.
+
+=== CRITICAL RULES ===
+
+1. **DO NOT HALLUCINATE ENTITIES** - ONLY include objects/entities that are EXPLICITLY MENTIONED in the text
+   - ❌ BAD: "ball is dropped" → adding "hand" entity (NOT mentioned in text)
+   - ✅ GOOD: "ball is dropped" → only "ball" as subject (mechanism of drop not specified, so no hand)
+   - ✅ GOOD: "hand drops ball" → "hand" as interactive_entity (explicitly mentioned)
+   - ❌ BAD: Inferring or assuming entities not in the text
+
+2. **Extract ONLY what is explicitly stated in the text** - Do not infer mechanism or add details
+3. **Mark ALL visual details as "UNKNOWN"** - colors, exact sizes, exact positions, textures
+4. **Use conceptual terms for spatial relationships** - "above", "near", "on" (not pixel coordinates)
+5. **Track ALL property changes including shape deformations** - elastic changes must be captured
+6. **Output valid JSON only** - no additional commentary
+
+=== INPUT ===
+
+Video description: "{text_prompt}"
+
+=== YOUR TASK ===
+
+Generate a JSON specification with the following structure:
+
+**1. META**
+- Store the original prompt text
+- Add timestamp and version
+
+**2. ENTITIES**
+
+ENTITY ROLE DEFINITIONS:
+- **subject**: The PRIMARY object the video is about (the main actor/focus)
+  Examples: "ball" in "ball bounces", "rocket" in "rocket launches", "egg" in "egg breaks", "apple" in "apple falls"
+
+- **interactive_entity**: ALL objects/entities the subject physically interacts with (can be multiple, list all)
+  - Include EVERYTHING the subject touches, contacts, or is affected by
+  - Can be passive (floor, wall, branch) or active (hand applying force, fire/exhaust propelling)
+  - Can be surfaces, targets, actors, mechanisms
+  Examples:
+    * "ball bounces on floor" → floor
+    * "rocket launches from ground" → ground, fire/exhaust (propulsion mechanism)
+    * "needle presses into ball" → ball (target being pressed), hand (actor applying force)
+    * "apple falls from tree branch" → tree branch (separation point)
+    * "egg breaks on floor" → floor (impact point)
+
+- **background**: Static environment/setting that does NOT interact with subject
+  - Non-interactive parts of the scene
+  - Walls, sky, room, distant objects
+  Examples: For "apple falls from tree branch" → REST of tree (trunk, other branches), sky, landscape
+
+ASSIGNMENT RULES:
+1. Identify the ONE main moving/changing object → **subject**
+2. List ALL entities the subject interacts with (touches, contacts, is held by, is propelled by, collides with) → **interactive_entity**
+   - This can be multiple entities - list them all!
+   - Include: starting points ("from X"), landing points ("on Y"), contact points ("into Z"), actors ("held by hand"), mechanisms ("propelled by fire")
+3. Everything else that's static and non-interactive → **background**
+
+EDGE CASES:
+- "Apple falls from tree branch"
+  - subject: apple
+  - interactive_entity: tree branch (separation point)
+  - background: rest of tree, ground, sky
+
+- "Hand presses needle into ball"
+  - subject: needle (the primary action focus)
+  - interactive_entity: ball (target being pressed), hand (actor applying force)
+  - background: table, room, walls
+
+- "Rocket launches from ground"
+  - subject: rocket
+  - interactive_entity: ground (departure point), fire/exhaust (propulsion mechanism)
+  - background: sky, clouds, landscape
+
+For each entity mentioned:
+- name: What is it called?
+- role: subject, interactive_entity, or background
+- count: How many? (exact number if stated)
+- geometry.type: Shape type (sphere, cylinder, articulated, etc.)
+- geometry.characteristics: List descriptors (thin, sharp, round, etc.)
+- geometry.typical_dimensions: Estimated size ranges if inferable (e.g., needle 30-50mm)
+- geometry.exact_dimensions: "UNKNOWN"
+- geometry.exact_bbox: "UNKNOWN"
+- material.type: What it's made of (if stated or strongly implied)
+- material.properties: Physical properties (rigid, elastic, soft, etc.)
+- appearance.color: "UNKNOWN"
+- appearance.color_name: "UNKNOWN"
+- appearance.color_hex: "UNKNOWN"
+- appearance.typical_colors: List possible colors (e.g., ["red", "blue", "yellow"])
+- appearance.texture: "UNKNOWN"
+- appearance.visual_signature: "UNKNOWN"
+- initial_state.description: Conceptual starting state
+- initial_state.exact_position: "UNKNOWN"
+- properties: List relevant properties
+
+**3. ACTION_PHASES**
+Structure phases based on PHYSICAL INTERACTIONS following this mandatory 3-part structure:
+
+🔑 **MANDATORY PHASE STRUCTURE:**
+
+**Phase 0 - INITIAL STATE** (always required):
+- Subject's state BEFORE any interaction with interactive entities
+- Phase name: "initial"
+- Description: Subject's configuration/position before interactions begin
+- Examples: "ball held in hand", "rocket on launch pad", "needle positioned above balloon"
+
+**Phase 1, 2, 3... - CONTACT POINTS** (one phase per interactive entity):
+- Each phase represents subject's interaction with ONE interactive entity
+- Phase name format: "contact_[entity_name]" or specific interaction type
+- Description: What happens when subject interacts with this entity (including reaction forces)
+- Examples:
+  * "impact_floor" - ball contacts floor (includes bouncing reaction)
+  * "penetration_balloon" - needle penetrates balloon surface
+  * "separation_ground" - rocket leaves launch pad
+  * "collision_wall" - object hits wall
+
+**Final Phase - FINAL STATE** (always required):
+- Subject's state AFTER all interactions complete
+- Phase name: "final"
+- Description: Subject's end configuration/position
+- Examples: "ball at rest on floor", "rocket in sky", "balloon deflated"
+
+**CRITICAL RULES:**
+
+1. **Always have 3+ phases**: initial + (1 or more contact phases) + final
+2. **One contact phase per interactive entity**: If ball interacts with floor and wall, create separate phases
+3. **Contact phase can repeat**: Ball hitting floor multiple times is ONE phase (VLM will detect repetition)
+4. **Include reaction forces**: "impact_floor" includes both contact AND bounce reaction
+
+**EXAMPLE 1: Ball Bouncing**
+```
+Interactive entities: [floor]
+
+Phase 0: "initial"
+  - Description: "ball dropped from height, falling toward floor"
+
+Phase 1: "impact_floor"
+  - Description: "ball contacts floor and bounces (includes compression and rebound reaction)"
+
+Phase 2: "final"
+  - Description: "ball comes to rest on floor after bouncing stops"
+```
+
+**EXAMPLE 2: Rocket Launch**
+```
+Interactive entities: [launch_pad, exhaust_fire]
+
+Phase 0: "initial"
+  - Description: "rocket on launch pad, engines igniting"
+
+Phase 1: "separation_pad"
+  - Description: "rocket separates from launch pad and begins ascending"
+
+Phase 2: "propulsion_exhaust"
+  - Description: "rocket propelled upward by exhaust fire (continuous interaction)"
+
+Phase 3: "final"
+  - Description: "rocket ascending into sky at high altitude"
+```
+
+**EXAMPLE 3: Needle Popping Balloon**
+```
+Interactive entities: [balloon, hand]
+
+Phase 0: "initial"
+  - Description: "needle held in hand, approaching inflated balloon"
+
+Phase 1: "contact_balloon"
+  - Description: "needle penetrates balloon surface, balloon begins deflating"
+
+Phase 2: "held_hand"
+  - Description: "needle remains held in hand throughout (continuous contact)"
+
+Phase 3: "final"
+  - Description: "needle held in hand, balloon fully deflated"
+```
+
+**JSON FORMAT:**
+```json
+{{
+  "total_phases": 3,
+  "phases": [
+    {{"phase_id": 0, "phase_name": "initial", "description": "..."}},
+    {{"phase_id": 1, "phase_name": "contact_[entity]", "description": "..."}},
+    {{"phase_id": 2, "phase_name": "final", "description": "..."}}
+  ]
+}}
+```
+
+**4. STATE_CHANGES**
+CRITICAL: You MUST analyze ALL intrinsic properties and classify each as either expected_change or invariant_property.
+
+🚨 **SPECIAL ATTENTION FOR CONTACT/COLLISION SCENARIOS:**
+If the action involves CONTACT between subject and interactive_entity (bouncing, colliding, pressing, impacting):
+- **MUST track geometry.shape changes** for elastic/deformable objects
+- **MUST track state changes** if objects break/deform permanently
+- At the moment of contact, check: Does the subject or interactive_entity change shape? Add to expected_changes!
+
+INTRINSIC PROPERTIES TO ANALYZE (for each entity):
+1. **count**: Number of instances (usually invariant - 1 ball stays 1 ball)
+2. **geometry.type**: Base shape (sphere, cylinder, etc.) - usually invariant
+3. **geometry.shape**: Actual shape - may deform temporarily (sphere → compressed → sphere)
+   ⚠️ **CRITICAL FOR BOUNCING/COLLISION**: Track elastic deformation at contact point!
+4. **geometry.size**: Overall size/dimensions - usually invariant (small tolerance for compression)
+5. **material.type**: Material composition - ALWAYS invariant (rubber stays rubber)
+6. **material.properties**: Physical properties (elastic, rigid) - usually invariant
+7. **appearance.color**: Color - ALWAYS invariant (red stays red)
+8. **appearance.texture**: Surface texture - usually invariant
+9. **position**: Location in space - often changes (ball moves)
+10. **velocity**: Motion state - often changes (static → moving)
+11. **orientation**: Rotation angle - may change
+12. **state**: Physical state (whole → broken, inflated → deflated) - depends on action
+
+expected_changes: For properties that WILL change during the action:
+- entity: Which entity
+- property: What property (position, shape, velocity, state, etc.)
+- initial_value: Starting value (can be conceptual)
+- final_value: Ending value (can be "UNKNOWN" if not stated)
+- can_change: true
+- transition_type: gradual/sudden/continuous/elastic (elastic = temporary deformation that recovers)
+- estimated_range: If applicable (e.g., "2-10" mm)
+- note: Optional explanation (e.g., "ball compresses at contact then returns to sphere")
+
+invariant_properties: For properties that MUST NOT change during the action:
+- entity: Which entity
+- property: What property (count, color, material, base_geometry_type, etc.)
+- value: Expected value (can be "UNKNOWN" if visual)
+- must_not_change: true
+- tolerance: Numeric tolerance if applicable (e.g., 0.05 for 5% color variance, 0.1 for 10% size variance during compression)
+
+CRITICAL EXAMPLES:
+**Breaking egg scenario:**
+- state: changes (whole → broken)
+- geometry.shape: changes permanently
+- count/color/material: invariant
+
+**Rocket launching:**
+- position/velocity: change
+- fire/exhaust: appears and intensifies
+- rocket geometry.shape/color/material: invariant
+
+**5. SPATIAL_CONFIGURATION**
+
+conceptual_layout.relationships: Spatial relationships you can infer
+- entity1, entity2: The two related entities
+- relation: above_or_approaching, holding, in_contact_with, penetrating, resting_on, etc.
+- valid_phases: Which phases this relationship holds
+- confidence: high/medium/low
+- exact_distance: "UNKNOWN"
+- exact_distance_px: "UNKNOWN"
+
+conceptual_layout.depth_ordering: Which objects are in front/back
+- front, back: Entity names
+- confidence: high/medium/low
+- exact_z_values: "UNKNOWN"
+
+exact_layout: ALL fields "UNKNOWN"
+
+**6. VALIDATION_CONSTRAINTS**
+
+count_constraints: Expected count for each entity
+- min, max, exact: Numbers
+
+geometry_constraints: Shape requirements
+- must_be: Description
+- aspect_ratio_min: If applicable
+- must_have: Required features
+- allowed_shapes: List of acceptable shapes
+
+material_constraints: Material requirements
+- must_be: rigid/deformable/etc.
+- allowed_materials: List
+
+forbidden_changes: What transformations are NOT allowed
+- morphing: Entity cannot become other objects
+- material_changes: Properties that cannot change
+- appearance_changes: Visual properties that cannot change
+
+required_persistence: What must stay constant
+- entity: Entity name
+- properties: List of properties
+- must_persist: true
+- exact_values: "UNKNOWN"
+- tolerance: Numeric tolerance (e.g., 0.05 for 5%)
+
+**7. FIELDS_TO_COMPLETE_FROM_FIRST_FRAME**
+List all the "UNKNOWN" fields that will be filled in later
+
+**8. GROUNDING_INSTRUCTIONS**
+- first_frame_validation_checks: List checks to perform
+- information_to_extract: List information to extract
+- constraints_to_generate: List constraints to generate
+
+=== EXAMPLES ===
+
+**Example 1:** "A rocket launches into the sky"
+
+Expected Output (abbreviated):
+{{
+  "meta": {{
+    "prompt_text": "A rocket launches into the sky",
+    "parse_timestamp": "2026-03-22T10:30:00Z",
+    "parser_version": "1.0"
+  }},
+
+  "entities": {{
+    "subject": {{
+      "name": "rocket",
+      "role": "subject",
+      "count": 1,
+      "geometry": {{"type": "cylinder", "characteristics": ["elongated", "pointed_top"]}},
+      "material": {{"type": "metal", "properties": ["rigid", "solid"]}},
+      "appearance": {{"color": "UNKNOWN", "typical_colors": ["white", "silver", "multi-color"]}},
+      "initial_state": {{"description": "on ground/launch_pad, vertical orientation", "exact_position": "UNKNOWN"}}
+    }},
+    "interactive_entities": [
+      {{
+        "name": "ground/launch_pad",
+        "role": "interactive_entity",
+        "count": 1,
+        "geometry": {{"type": "plane_surface"}},
+        "material": {{"type": "concrete_or_metal", "properties": ["rigid", "solid"]}},
+        "appearance": {{"color": "UNKNOWN"}},
+        "initial_state": {{"description": "stationary platform", "exact_position": "UNKNOWN"}},
+        "interaction_type": "departure_point"
+      }},
+      {{
+        "name": "fire/exhaust",
+        "role": "interactive_entity",
+        "count": 1,
+        "geometry": {{"type": "flame_plume"}},
+        "material": {{"type": "gas/fire", "properties": ["dynamic", "high_energy"]}},
+        "appearance": {{"color": "UNKNOWN", "typical_colors": ["orange", "red", "yellow", "bright"]}},
+        "initial_state": {{"description": "emitting from rocket base", "exact_position": "UNKNOWN"}},
+        "interaction_type": "propulsion_mechanism"
+      }}
+    ],
+    "background": {{
+      "name": "UNKNOWN",
+      "role": "background",
+      "typical_types": ["sky", "clouds", "landscape", "outdoor_environment"]
+    }}
+  }},
+
+  "action_phases": {{
+    "total_phases": 4,
+    "phases": [
+      {{"phase_id": 0, "phase_name": "initial", "description": "rocket on launch pad, engines igniting"}},
+      {{"phase_id": 1, "phase_name": "separation_pad", "description": "rocket separates from launch pad and begins ascending"}},
+      {{"phase_id": 2, "phase_name": "propulsion_exhaust", "description": "rocket propelled upward by exhaust fire"}},
+      {{"phase_id": 3, "phase_name": "final", "description": "rocket ascending into sky at altitude"}}
+    ]
+  }},
+
+  "state_changes": {{
+    "expected_changes": [
+      {{"entity": "rocket", "property": "position", "initial_value": "on_ground", "final_value": "in_sky", "can_change": true, "transition_type": "continuous"}},
+      {{"entity": "rocket", "property": "velocity", "initial_value": "0", "final_value": "upward_motion", "can_change": true, "transition_type": "gradual"}},
+      {{"entity": "fire/exhaust", "property": "intensity", "initial_value": "igniting", "final_value": "full_thrust", "can_change": true, "transition_type": "gradual"}},
+      {{"entity": "fire/exhaust", "property": "visibility", "initial_value": "small_flame", "final_value": "large_plume", "can_change": true}}
+    ],
+    "invariant_properties": [
+      {{"entity": "rocket", "property": "count", "value": 1, "must_not_change": true, "tolerance": 0}},
+      {{"entity": "rocket", "property": "color", "value": "UNKNOWN", "must_not_change": true, "tolerance": 0.05}},
+      {{"entity": "rocket", "property": "geometry.type", "value": "cylindrical", "must_not_change": true}},
+      {{"entity": "rocket", "property": "geometry.size", "value": "UNKNOWN", "must_not_change": true, "tolerance": 0.02}},
+      {{"entity": "rocket", "property": "material.type", "value": "metal", "must_not_change": true}},
+      {{"entity": "rocket", "property": "material.properties", "value": ["rigid", "solid"], "must_not_change": true}},
+      {{"entity": "ground/launch_pad", "property": "position", "value": "stationary", "must_not_change": true}},
+      {{"entity": "ground/launch_pad", "property": "count", "value": 1, "must_not_change": true}}
+    ]
+  }},
+
+  "validation_constraints": {{
+    "count_constraints": {{
+      "rocket": {{"min": 1, "max": 1, "exact": 1}},
+      "ground/launch_pad": {{"min": 1, "max": 1, "exact": 1}},
+      "fire/exhaust": {{"min": 1, "max": 1, "exact": 1}}
+    }},
+    "forbidden_changes": {{
+      "morphing": [
+        {{"entity": "rocket", "cannot_become": ["airplane", "bird", "other_object"]}}
+      ],
+      "appearance_changes": [
+        {{"entity": "rocket", "property": "color", "cannot_change": true}}
+      ]
+    }}
+  }}
+}}
+
+=== OUTPUT FORMAT ===
+
+Output ONLY valid JSON following this exact structure. Do not include any text before or after the JSON.

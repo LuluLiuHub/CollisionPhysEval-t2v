@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Does Scale Guarantee Physics? — CollisionPhysEval-t2v</title>
+<meta name="description" content="A Best-of-N inference-time selection pipeline that picks the most physically plausible text-to-video sample using SAM3 tracking and collision kinematics.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!--
+  ============================================================
+  HOW TO EDIT THIS PAGE
+  - Everything is in this one file. Search for "EDIT:" to find
+    the spots that need your content (links, videos, results).
+  - Colours / fonts live in the :root block just below.
+  - Put media next to this file, e.g.  ./videos/teaser.mp4
+    Any <div class="media" data-src="..."> shows the video if the
+    file exists, otherwise a dashed placeholder with the path.
+  ============================================================
+-->
+<style>
+  :root{
+    --ink:#16181d;
+    --muted:#5b616e;
+    --line:#e4e2dc;
+    --paper:#fbfaf7;
+    --card:#ffffff;
+    --accent:#d2492a;      /* impact orange */
+    --accent-soft:#fbe9e3;
+    --cool:#2a5bd2;        /* trajectory blue */
+    --ok:#2f8a57;
+    --serif:"Fraunces", Georgia, serif;
+    --sans:"Inter", system-ui, -apple-system, sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, monospace;
+    --w:960px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:var(--cool);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:var(--w);margin:0 auto;padding:0 24px}
+  section{padding:56px 0;border-top:1px solid var(--line)}
+  h2{font:650 30px/1.2 var(--serif);margin:0 0 18px;letter-spacing:-.01em}
+  h3{font:600 17px/1.3 var(--sans);margin:28px 0 10px}
+  p{margin:0 0 14px}
+  .lede{color:var(--muted);max-width:720px}
+  code,pre{font-family:var(--mono);font-size:13.5px}
+  code{background:#efede7;padding:1px 6px;border-radius:4px}
+
+  /* ---------- nav ---------- */
+  nav{position:sticky;top:0;z-index:10;background:rgba(251,250,247,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;gap:22px;align-items:center;height:52px;font-size:14px;overflow-x:auto;white-space:nowrap}
+  nav .brand{font-weight:600;margin-right:auto;color:var(--ink)}
+  nav a{color:var(--muted)}
+
+  /* ---------- hero ---------- */
+  header{padding:72px 0 40px;text-align:center}
+  .kicker{display:inline-block;font:500 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:7px 12px;border-radius:99px;margin-bottom:22px}
+  h1{font:650 clamp(34px,5.4vw,56px)/1.08 var(--serif);margin:0 auto 14px;max-width:860px;letter-spacing:-.02em}
+  .subtitle{font-size:19px;color:var(--muted);max-width:700px;margin:0 auto 26px}
+  .authors{font-size:17px;margin-bottom:4px}
+  .affil{color:var(--muted);font-size:14.5px;margin-bottom:28px}
+  .btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:99px;background:var(--ink);color:#fff;font-weight:500;font-size:14.5px}
+  .btn:hover{text-decoration:none;opacity:.88}
+  .btn.ghost{background:transparent;color:var(--ink);border:1px solid #cfccc4}
+  .btn svg{width:16px;height:16px}
+  .btn.todo{opacity:.45;pointer-events:none}
+
+  /* ---------- media placeholders ---------- */
+  .media{position:relative;border-radius:12px;overflow:hidden;background:var(--card);aspect-ratio:16/9}
+  .media video,.media img{width:100%;height:100%;object-fit:cover;display:block}
+  .media.ph{border:2px dashed #cfccc4;background:repeating-linear-gradient(135deg,#f4f2ec 0 12px,#f8f7f3 12px 24px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:13px;padding:12px}
+  .media.ph b{font:500 12px var(--mono);color:var(--ink);margin-top:4px;word-break:break-all}
+  .teaser{margin-top:44px;box-shadow:0 20px 50px -24px rgba(0,0,0,.25)}
+
+  .teaser.split.four-grid{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(0,1fr));
+    gap:0;
+    aspect-ratio:auto;
+    height:auto;
+    padding:0;
+    margin:44px 0 0 0;
+  }
+  .teaser.split.four-grid .side{display:contents}
+  .teaser.split.four-grid .half{
+    position:relative;
+    width:100%;
+    aspect-ratio:16/9;
+    min-width:0;
+    min-height:0;
+    overflow:hidden;
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+  }
+  .teaser.split.four-grid .half:nth-child(even){border-left:3px solid #ffffff}
+  .teaser.split.four-grid .half:nth-child(n+3){border-top:2px solid #ffffff}
+  .teaser.split.four-grid .half video,.teaser.split.four-grid .half img{
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    max-width:none;
+    object-fit:cover;
+    display:block;
+  }
+  .teaser.split.four-grid .half.ph{border-radius:0;outline:2px dashed #cfccc4;outline-offset:-2px}
+  .caption{font-size:14px;color:var(--muted);margin-top:12px;text-align:center}
+
+  /* ---------- tldr ---------- */
+  .tldr{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:20px 24px;font-size:17px}
+  .tldr strong{color:var(--ink)}
+  .contribs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:26px}
+  .contrib{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:14.5px}
+  .contrib .n{font:500 12px var(--mono);color:var(--accent)}
+  .contrib h4{margin:6px 0 4px;font-size:15.5px}
+  .contrib p{margin:0;color:var(--muted)}
+  /*--------------stage pic----------*/
+  .stage-pic {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      margin: 12px 0 4px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      object-fit: contain;
+    }
+    .stage-pic-caption {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+    .stage-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+      .stage-head h4 {
+        margin: 0;
+      }
+    .stage-prompt {
+        margin-top: 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--paper);
+        padding: 8px 12px;
+      }
+      .stage-prompt summary {
+        cursor: pointer;
+        list-style: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 500 13.5px var(--sans);
+        color: var(--ink);
+        user-select: none;
+      }
+      .stage-prompt summary::-webkit-details-marker {
+        display: none;
+      }
+      .stage-prompt .arrow-icon {
+        display: inline-block;
+        font-size: 11px;
+        transition: transform 0.18s ease;
+        color: var(--muted);
+      }
+      .stage-prompt[open] .arrow-icon {
+        transform: rotate(90deg);
+      }
+      .stage-prompt pre {
+        margin: 10px 0 2px;
+        padding: 12px 14px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        background: #eef8f1;
+        color: var(--ink);
+        border: 1px solid #cce6d5;
+        border-radius: 6px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+  /* ---------- pipeline ---------- */
+  .pipe{display:grid;gap:10px;margin-top:26px}
+  .stage{display:grid;grid-template-columns:110px 1fr auto;gap:18px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px}
+  .stage .tag{font:500 13px var(--mono);color:var(--muted);padding-top:2px}
+  .stage h4{margin:0 0 4px;font-size:16px}
+  .stage p{margin:0;color:var(--muted);font-size:14.5px}
+  .stage ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:14.5px}
+  .pill{font:500 11px/1 var(--mono);padding:6px 9px;border-radius:99px;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
+  .pill.on{background:#e3f3ea;color:var(--ok)}
+  .pill.off{background:#efede7;color:var(--muted)}
+  .stage.io{background:transparent;border-style:dashed;grid-template-columns:110px 1fr}
+  .stage.final{border-color:var(--accent);background:var(--accent-soft)}
+  .arrow{text-align:center;color:#b8b4aa;font-size:18px;line-height:1;margin:-4px 0}
+
+  /* ---------- kinematics ---------- */
+  .two{display:grid;grid-template-columns:1.1fr 1fr;gap:32px;align-items:center}
+  .fig{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .fig svg{width:100%;height:auto;display:block}
+  .checks{list-style:none;padding:0;margin:0}
+  .checks li{padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+  .checks li:last-child{border:none}
+  .checks b{display:block;font-size:15px}
+  .checks span{color:var(--muted);font-size:14px}
+  .eq{font:14px var(--mono);background:#efede7;padding:10px 14px;border-radius:8px;margin:12px 0;display:inline-block}
+
+  /* ---------- table ---------- */
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:14.5px}
+  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line)}
+  th{font-weight:600;background:#f4f2ec;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  td.num{font-family:var(--mono);color:var(--accent);white-space:nowrap}
+  td code{font-size:12.5px}
+  tr:last-child td{border-bottom:none}
+
+  /* ---------- results ---------- */
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:28px}
+  .cmp .label,.grid3 .label{font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;display:flex;justify-content:space-between}
+  .label .bad{color:var(--muted)}
+  .label .good{color:var(--ok)}
+  .prompt{font-style:italic;color:var(--muted);font-size:14.5px;margin:0 0 12px}
+  .promptcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 16px}
+  .pc-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:12px}
+  .pc-tag{font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--accent)}
+  .pc-src{font-size:13px}
+  .pc-text{font:500 18px/1.45 var(--serif);margin:0 0 10px}
+  .promptcard details{border-top:1px solid var(--line);padding-top:10px}
+  .promptcard summary{cursor:pointer;font-size:14px;color:var(--muted);font-weight:500}
+  .promptcard details p{margin:10px 0 0;font-size:14.5px;color:var(--muted);font-style:italic}
+
+  /* ---------- code ---------- */
+  pre{background:#1b1d22;color:#e6e3da;padding:18px 20px;border-radius:10px;overflow-x:auto;line-height:1.55;margin:0 0 14px}
+  pre .c{color:#8a8f99}
+  .bib{position:relative}
+  .copy{position:absolute;top:10px;right:10px;background:#2c2f36;color:#e6e3da;border:0;border-radius:6px;padding:6px 10px;font:500 12px var(--sans);cursor:pointer}
+  .copy:hover{background:#3a3e47}
+
+  footer{padding:40px 0 60px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+
+  @media (max-width:760px){
+    .two,.cmp{grid-template-columns:1fr}
+    .grid3{grid-template-columns:1fr}
+    .stage{grid-template-columns:1fr}
+    .stage .tag{padding:0}
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top">CollisionPhysEval-t2v</a>
+    <a href="#overview">Overview</a>
+    <a href="#segmentation">Segmentation</a>
+    <a href="#Multi-stage Filter">Filter</a>
+    <a href="#physics">Physics</a>
+    <a href="#scoring">Scoring</a>
+    <a href="#results">Results</a>
+    <a href="#code">Code</a>
+    <a href="#bibtex">BibTeX</a>
+  </div>
+</nav>
+
+<header id="top">
+  <div class="wrap">
+    <span class="kicker">Master's Thesis · University of Pennsylvania · 2026</span>
+    <h1>Does Scale Guarantee Physics?</h1>
+    <p class="subtitle">A multi-stage selection pipeline for physically plausible text-to-video generation, evaluated on collision dynamics.</p>
+    <div class="authors"><a href="https://www.linkedin.com/in/lulu-liu-11546019b/" target="_blank" rel="noopener noreferrer">Lulu Liu</a><sup>1</sup></div>
+    <div class="affil">Advisor: <a href="https://jiataogu.me/">Jiatao Gu</a><sup>1</sup> &nbsp;·&nbsp; <sup>1</sup>University of Pennsylvania, Computer and Information Science</div>
+    <div class="btns">
+      <!-- EDIT: replace href="#" and remove class "todo" once the thesis PDF / arXiv is live -->
+      <a class="btn" href="https://github.com/LuluLiuHub/CollisionPhysEval-t2v"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg>Code</a>
+      <a class="btn ghost" href="https://self-forcing.github.io">Self-Forcing (base model)</a>
+      <a class="btn ghost" href="https://self-forcing.github.io">Presentation</a>
+     
+    </div>
+
+    <!-- EDIT: left = randomly generated baseline videos, right = selected videos from N candidates -->
+    <div class="media teaser split four-grid">
+      <div class="side left-side">
+        <div class="half" data-src="videos/1.mp4"></div>
+        <div class="half" data-src="videos/3.mp4"></div>
+      </div>
+      <div class="side right-side">
+        <div class="half" data-src="videos/2.mp4"></div>
+        <div class="half" data-src="videos/4.mp4"></div>
+      </div>
+    </div>
+    <p class="caption"><strong>Left:</strong> Randomly generated baseline videos showing hallucinations and identity inconsistency issues. <strong>Right:</strong> Selected videos chosen from <em>N</em> candidates through our multi-stage physics-filtering pipeline.</p>
+  </div>
+</header>
+
+<section id="overview">
+  <div class="wrap">
+    <h2>Overview</h2>
+    <div class="tldr">  Text-to-video generative models produce fascinating videos for entertainment industry, but for physical AI simulation, these models fail to demonstrate <strong>physical laws</strong> and maintain <strong>object consistency</strong>. Our research shows that the more video clips you try to scale, the more hallucinations you will find beyond expections. This research aims to explore if physically plausible video <strong>really</strong> exists through scaling the noise space starting from a "simple" example <strong>"a colorful ball falling from air"</strong>.
+        <p></p>
+        <p>Instead of retraining, we sample <em>N</em> candidates from the noise space using <a href="https://arxiv.org/abs/2506.08009">Self-Forcing</a>, and pick the most physically plausible one by building a multi-stage filter that does both semantic and visual <strong>segmentation</strong>, detects hallucinations, stores the visual clues in the form of <strong>texts</strong>, and checks its <strong>trajectory</strong> against collision kinematics. </p></div>
+
+    <div class="contribs">
+      <div class="contrib"><div class="n">01</div><h4>Best-of-N Sampling</h4><p>Inference-time scale through 100, 500, 1000 candidate noises, with no retraining of the base model.</p></div>
+      <div class="contrib"><div class="n">02</div><h4>Segmentation</h4><p>With help of LLM, the input text can be divided into small subconcepts, while with help of VLM and SAM3, the visual context can be validated within those checks.</p></div>
+      <div class="contrib"><div class="n">03</div><h4>Keyframe Detection</h4><p>Store the positions of the subject and the object it interacts with, and select top-k closest relative distances between two.</p></div>
+      <div class="contrib"><div class="n">04</div><h4>Multi-stage Filter</h4><p>Disgard videos with semantic inconsistency, identity inconsistency, background inconsistency, and physical inconsistency.</p></div>
+     
+    </div>
+  </div>
+</section>
+<section id="segmentation">
+  <div class="wrap">
+    <h2>Segmentation</h2>
+    <p class="lede">Decomposes text prompts and key video frames into structured text spans and subject/object masks for grounding, tracking, and collision analysis.</p>
+
+    <div class="pipe">
+        <div class="stage"><div class="tag">text seg</div><div><h4>Input Text Segmentation</h4><p>To illustrate <strong>single subject collision dynamics </strong>, we can use Finite State Machine as below:</p>
+            <img class="stage-pic" src="images/FSM.jpg" alt="FSM of Single Subject Collision Dynamics">
+                <ul>
+                    <li><strong>Object Splitting:</strong> Identifies the subject (e.g., rubber ball), interactive entities (e.g., hard floor), and background for visual validations.</li>
+                    <li><strong>Action Phase Extraction:</strong> Initial state and final state are logged and the contact points are middle phases which each phase has one interactive entity.</li>
+                    <li><strong>Property Listing:</strong> For each entity splitted, geometry, materal, appearance are considered</li>
+                </ul>
+                <details class="stage-prompt">
+                    <summary><span class="arrow-icon">▶</span> View LLM segmentation prompt</summary>
+                    <pre data-src="prompts/prp.txt">Loading prompt...</pre>
+                </details>
+        </div>
+        </div>
+      <div class="stage"><div class="tag">visual seg</div><div><div class="stage-head"><h4>Visual Segmentation</h4>      <span class="pill on">sam3</span></div><p>Segments and tracks visual entities across frames using SAM3 masks and VLM for grouding and validation:</p><ul><li><strong>Subject, Object, and Background Masking:</strong> Use SAM3 for generating masks for those entities and tracking the position of each across key frames in text for storage. </li><li><strong>Visual Check:</strong> Leverage VLM for checking the first few frames based on property listing, and making traditional visual calculations in pixel space across the pipeline.</li></ul>
+        <p><br></p>
+     
+      <!-- Left: generated video. Right: SAM3 overlays from sam3_masks/key_frame_info, frame-aligned (81 frames @ 16 fps). -->
+      <div class="cmp synced">
+        <div><div class="label"><span>Selected candidate #76</span><span>generated</span></div><div class="media" data-src="videos/cand76_video.mp4"></div></div>
+        <div><div class="label"><span class="good">SAM3 segmentation</span><span>R: ball · G: floor</span></div><div class="media" data-src="videos/cand76_sam3.mp4"></div></div>
+      </div>
+      <p>Candidate 76 (batch 0) of N&nbsp;=&nbsp;100. SAM3 tracks the <span style="color:#d23c3c;font-weight:600">ball</span> and the <span style="color:#2f8a57;font-weight:600">floor</span> in ±4-frame windows around five key frames (f5, f10, f30, f35, f65) and over the final five frames. Frames outside those windows are dimmed.</p>
+      </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="keyframes">
+    <div class="wrap">
+      <h2>Keyframe Detection</h2>
+      <p class="lede">Detecting key frames plays an important role in <strong>long video</strong> evaluation as storing all frames are costly. In this example, relative distances computed between the ball and the floor are used for the measurement of "Point of Contact" (text seg section).</p>
+    
+</section>
+<section id="Multi-stage Filter">
+  <div class="wrap">
+    <h2>Multi-stage Filter</h2>
+    <p class="lede">By default the active path is Stage 1b → Stage 1c. Stage 0 and Stage 1a are implemented and can be switched on with <code>run_stage0=True</code> and <code>qwen_precheck=True</code>.</p>
+
+    <div class="pipe">
+      <div class="stage io"><div class="tag">input</div><div><h4>Text prompt</h4><p>e.g. "A colorful rubber ball is dropped from a height, showing the bounce of the ball as it makes contact with the hard floor." (VBench-2.0 Mechanics, augmented before generation)</p></div></div>
+      <div class="arrow">↓</div>
+      <div class="stage"><div class="tag">generate</div><div><h4>Self-Forcing inference</h4><p>Autoregressive video diffusion produces <em>N</em> candidates from different latent noise.</p></div><span class="pill on">active</span></div>
+      <div class="arrow">↓</div>
+      <div class="stage"><div class="tag">stage 0</div><div><h4>LLM segmentation + first-frame grounding</h4><p>An LLM parses the prompt into a JSON spec (subject, surface, background, action phases, materials). Qwen-VL can verify the first frame with bounding boxes.</p></div><span class="pill off">optional</span></div>
+      <div class="arrow">↓</div>
+      <div class="stage"><div class="tag">stage 1a</div><div><h4>Hallucination filter</h4><p>Checks the first 20% of frames and rejects videos whose subject, object or background don't match the prompt.</p></div><span class="pill off">optional</span></div>
+      <div class="arrow">↓</div>
+      <div class="stage"><div class="tag">stage 1b</div><div><h4>SAM3 segmentation + object preservation</h4><p>SAM3 tracks the subject's centre of mass. Rejects videos where:</p><ul><li>the subject never reaches the surface</li><li>the colour histogram jumps (flicker or artifacts, <code>hist &gt; 2.0</code>)</li><li>identity is not preserved across the video</li></ul></div><span class="pill on">active</span></div>
+      <div class="arrow">↓</div>
+      <div class="stage"><div class="tag">stage 1c</div><div><h4>Physics scoring &amp; selection</h4><p>Kinematic analysis on each surviving candidate. Qwen3-8B is queried once for the expected CoR range of the material pair, and the highest score wins.</p></div><span class="pill on">active</span></div>
+      <div class="arrow">↓</div>
+      <div class="stage io final"><div class="tag">output</div><div><h4>Selected video</h4><p>The most physically plausible candidate, plus per-video score breakdowns, bounce plots, SAM3 masks and the full kinematic profile.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="physics">
+  <div class="wrap">
+    <h2>Reading physics from a trajectory</h2>
+    <div class="two">
+        <div class="fig">
+            <svg viewBox="0 0 440 260" font-family="Inter, sans-serif" font-size="11">
+                <line x1="20" y1="220" x2="425" y2="220" stroke="#16181d" stroke-width="2"/>
+                <text x="425" y="240" text-anchor="end" fill="#5b616e">surface</text>
+                <!-- trajectory -->
+                <path d="M40 40 Q85 40 120 220 Q170 70 220 220 Q252 125 285 220 Q305 170 325 220 Q338 198 350 220 L410 220"
+                fill="none" stroke="#2a5bd2" stroke-width="2.5" stroke-dasharray="1 0"/>
+                <!-- peaks -->
+                <circle cx="40" cy="40" r="5" fill="#2a5bd2"/><text x="50" y="36" fill="#2a5bd2">pb (pre-bounce peak)</text>
+                <circle cx="170" cy="145" r="5" fill="#2a5bd2"/><text x="180" y="141" fill="#2a5bd2">pa</text>
+                <circle cx="252" cy="172" r="4" fill="#2a5bd2"/>
+                <circle cx="305" cy="195" r="3.5" fill="#2a5bd2"/>
+                <!-- contacts -->
+                <g fill="#d2492a"><circle cx="120" cy="220" r="5"/><circle cx="220" cy="220" r="5"/><circle cx="285" cy="220" r="4"/><circle cx="325" cy="220" r="3.5"/></g>
+                <text x="120" y="244" text-anchor="middle" fill="#d2492a">contact</text>
+                <!-- heights -->
+                <line x1="30" y1="40" x2="30" y2="220" stroke="#b8b4aa" stroke-dasharray="3 3"/>
+                <text x="24" y="135" text-anchor="end" fill="#5b616e">h₀</text>
+                <line x1="160" y1="145" x2="160" y2="220" stroke="#b8b4aa" stroke-dasharray="3 3"/>
+                <text x="154" y="188" text-anchor="end" fill="#5b616e">h₁</text>
+                <text x="380" y="205" text-anchor="middle" fill="#2f8a57">settled</text>
+            </svg>
+            <p class="caption"><strong>Ideal bounce trajectory</strong></p>
+            <img class="stage-pic" src="images/bp.png" alt="bouncing trajectories">
+                <p class="caption"><strong>Bounce trajectory in pixel space (single window)</strong></p>
+        </div>
+
+      <div>
+        <p>Each bounce is found as an arc: a pre-bounce peak <b>pb</b>, a contact with the surface, and a post-bounce peak <b>pa</b>. Velocities come from central differences on the tracked centre of mass, and each arc is split into descending and ascending phases.</p>
+        <div class="eq">CoR ≈ √(h₁ / h₀)</div>
+        <ul class="checks">
+          <li><b>Coefficient of restitution</b><span>Must stay below 1, and inside the range expected for the material pair.</span></li>
+          <li><b>Energy dissipation</b><span>Each bounce should lose energy relative to the previous one.</span></li>
+          <li><b>Velocity monotonicity</b><span>Vertical velocity changes in one direction within each phase, with no mid-air reversals.</span></li>
+          <li><b>Settlement</b><span>The object should come to rest by the end of the clip.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="scoring">
+  <div class="wrap">
+    <h2>Scoring</h2>
+    <p class="lede">Every candidate starts at <b>100</b> and loses points per violation. The expected CoR range is queried once from Qwen3-8B, based on the subject and surface materials in the prompt.</p>
+    <table>
+      <thead><tr><th>Violation</th><th>Max deduction</th><th>Computed as</th></tr></thead>
+      <tbody>
+        <tr><td>CoR &gt; 2.0 (severe)</td><td class="num">−40</td><td><code>n_severe / n_bounces × 40</code></td></tr>
+        <tr><td>CoR &gt; 1.0 (impossible)</td><td class="num">−25</td><td><code>n_impossible / n_bounces × 25</code></td></tr>
+        <tr><td>CoR outside expected range</td><td class="num">−15</td><td><code>n_outrange / n_bounces × 15</code></td></tr>
+        <tr><td>Energy gain across bounces</td><td class="num">−25</td><td><code>violation_pairs / total_pairs × 25</code></td></tr>
+        <tr><td>Motion monotonicity (v<sub>y</sub>)</td><td class="num">−20</td><td><code>violations / total_steps × 20</code></td></tr>
+        <tr><td>Rotation artifact (hist &gt; 2.0)</td><td class="num">−5 / frame</td><td>raw count</td></tr>
+        <tr><td>Not settled at end</td><td class="num">−15</td><td>flat</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="results">
+  <div class="wrap">
+    <h2>Results</h2>
+    <p class="lede">
+      <!-- EDIT: replace with your headline finding, e.g. how plausibility changes as N grows -->
+      The Self-Forcing baseline vs. the candidate our pipeline selects, for the same prompt.
+    </p>
+
+    <!-- Example from the thesis experiments. Prompt from VBench-2.0 (Mechanics). -->
+    <div class="promptcard">
+      <div class="pc-head">
+        <span class="pc-tag">Prompt</span>
+        <a class="pc-src" href="https://github.com/Vchitect/VBench/blob/master/VBench-2.0/prompts/prompt_aug/VBench2_aug_prompt/Mechanics.txt">VBench-2.0 · Mechanics ↗</a>
+      </div>
+      <p class="pc-text">A colorful rubber ball is dropped from a height, showing the bounce of the ball as it makes contact with the hard floor.</p>
+      <details>
+        <summary>Augmented prompt used for generation</summary>
+        <p>A vibrant, multicolored rubber ball, featuring swirling patterns of red, blue, yellow, and green, is released from a considerable height, captured in slow motion. As it descends, the camera focuses on its rapid approach towards a polished, reflective wooden floor. Upon impact, the ball compresses slightly, showcasing its elasticity, before rebounding energetically into the air. The sequence highlights the ball's dynamic motion, with each bounce slightly lower than the last, creating a rhythmic pattern. The scene concludes with the ball gradually coming to rest, its vivid colors contrasting against the smooth, gleaming surface.</p>
+      </details>
+    </div>
+
+    <!-- EDIT: drop the two videos into ./videos/ with these names (or change data-src), and fill in the scores. -->
+    <div class="cmp">
+      <div><div class="label"><span class="bad">Self-Forcing (baseline, batch 1)</span></div><div class="media" data-src="videos/5.mp4"></div></div>
+      <div><div class="label"><span class="good">Selected (N=500, batch 1)</span></div><div class="media" data-src="videos/6.mp4"></div></div>
+    </div>
+
+    
+    <!-- EDIT: bounce plot image, score-vs-N plot -->
+    <div class="cmp">
+      <div><div class="label"><span>Self-Forcing (baseline, batch 1)</span></div><div class="media" data-src="videos/5.mp4"></div></div>
+      <div><div class="label"><span class="good">Selected (N=1000, batch 1)</span></div><div class="media" data-src="videos/7.mp4"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="code">
+  <div class="wrap">
+    <h2>Getting started</h2>
+    <p class="lede">Tested on Linux with a single 90 GB NVIDIA GPU. SAM3 runs as a subprocess in its own conda environment.</p>
+<pre><span class="c"># 1. Environment</span>
+conda create -n self_forcing python=3.10 -y &amp;&amp; conda activate self_forcing
+pip install -r requirements.txt
+pip install flash-attn --no-build-isolation
+python setup.py develop
+export SAM3_PYTHON=/path/to/miniconda3/envs/sam3/bin/python
+
+<span class="c"># 2. Checkpoints</span>
+huggingface-cli download Wan-AI/Wan2.1-I2V-14B-720P --local-dir wan_models/Wan2.1-I2V-14B-720P
+huggingface-cli download gdhe17/Self-Forcing checkpoints/self_forcing_dmd.pt --local-dir .
+
+<span class="c"># 3. Generate Best-of-N candidates</span>
+python inference.py --config_path configs/self_forcing_dmd.yaml \
+    --output_folder videos/candidates --checkpoint_path checkpoints/self_forcing_dmd.pt \
+    --data_path prompts/bounce_prompts.txt --num_candidates 100 --use_ema
+
+<span class="c"># 4. Physics filtering + selection</span>
+bash run_sam3_stage1.sh</pre>
+    <p>See the <a href="https://github.com/LuluLiuHub/CollisionPhysEval-t2v#readme">README</a> for all arguments.</p>
+  </div>
+</section>
+
+<section id="bibtex">
+  <div class="wrap">
+    <h2>BibTeX</h2>
+    <div class="bib">
+      <button class="copy" data-target="bib1">Copy</button>
+<pre id="bib1">@mastersthesis{liu2026physeval,
+  title={Does Scale Guarantee Physics? A Multi-Model Selection Pipeline for Physically Plausible Video Generation},
+  author={Liu, Lulu},
+  school={University of Pennsylvania},
+  year={2026},
+  note={Advisor: Jiatao Gu. Computer and Information Science}
+}</pre>
+    </div>
+    <p style="color:var(--muted);font-size:14.5px">If you use the base model, please also cite Self-Forcing:</p>
+    <div class="bib">
+      <button class="copy" data-target="bib2">Copy</button>
+<pre id="bib2">@article{huang2025selfforcing,
+  title={Self Forcing: Bridging the Train-Test Gap in Autoregressive Video Diffusion},
+  author={Huang, Xun and Li, Zhengqi and He, Guande and Zhou, Mingyuan and Shechtman, Eli},
+  journal={arXiv preprint arXiv:2506.08009},
+  year={2025}
+}</pre>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Built on <a href="https://arxiv.org/abs/2506.08009">Self-Forcing</a> (Huang et al., Adobe Research &amp; UT Austin), which builds on <a href="https://github.com/tianweiy/CausVid">CausVid</a> and <a href="https://github.com/Wan-Video/Wan2.1">Wan2.1</a>. Segmentation by <a href="https://github.com/facebookresearch/sam3">SAM3</a>.
+  </div>
+</footer>
+
+<script>
+  (function () {
+    const cacheBust = false; // set to true while actively overwriting .mp4 files
+
+    function resolveSrc(src, isImg) {
+      if (isImg || !cacheBust) return src;
+      const sep = src.includes('?') ? '&' : '?';
+      return `${src}${sep}v=${Date.now()}`;
+    }
+    document.querySelectorAll('pre[data-src]').forEach(async (pre) => {
+          try {
+            const res = await fetch(pre.dataset.src);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            pre.textContent = await res.text();
+          } catch (err) {
+            pre.textContent = `Could not load ${pre.dataset.src}`;
+          }
+        });
+
+    document.querySelectorAll('.media[data-src], .teaser.split .half[data-src]').forEach((box) => {
+      const src = box.dataset.src;
+      if (!src) return;
+      const isImg = /\.(png|jpe?g|gif|webp|svg)$/i.test(src);
+      const el = document.createElement(isImg ? 'img' : 'video');
+
+      if (!isImg) {
+        el.autoplay = true;
+        el.loop = true;
+        el.muted = true;
+        el.playsInline = true;
+        el.setAttribute('playsinline', '');
+      }
+
+      el.addEventListener('error', () => {
+        box.classList.add('ph');
+        box.innerHTML = `Drop your ${isImg ? 'image' : 'video'} here<b>${src}</b>`;
+      });
+
+      el.src = resolveSrc(src, isImg);
+      box.appendChild(el);
+    });
+
+    function syncGroup(videos, keepLoop) {
+      if (videos.length < 2) return;
+      const [leader, ...followers] = videos;
+      if (!keepLoop) {
+        followers.forEach((f) => { f.loop = false; });
+      }
+      const align = () => {
+        followers.forEach((f) => {
+          if (Math.abs(f.currentTime - leader.currentTime) > 0.08) {
+            f.currentTime = leader.currentTime;
+          }
+          if (!f.paused && leader.paused) {
+            f.pause();
+          } else if (f.paused && !leader.paused) {
+            f.play().catch(() => {});
+          }
+        });
+      };
+      leader.addEventListener('play', align);
+      leader.addEventListener('timeupdate', align);
+      leader.addEventListener('seeked', align);
+    }
+
+    document.querySelectorAll('.teaser.split').forEach((g) => {
+      syncGroup(Array.from(g.querySelectorAll('video')), true);
+    });
+
+    document.querySelectorAll('.synced').forEach((g) => {
+      syncGroup(Array.from(g.querySelectorAll('video')), false);
+    });
+
+    document.querySelectorAll('.copy').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.target);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.innerText);
+          btn.textContent = 'Copied';
+        } catch {
+          btn.textContent = 'Select & copy';
+        }
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+      });
+    });
+  })();
+</script>
+</body>
+</html>
